@@ -1,0 +1,1721 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>全景图查看器（单文件版）</title>
+  <style>
+    :root {
+      --bg0: #070A12;
+      --bg1: #0A1230;
+      --neon: #67e8f9;
+      --neon2: #a78bfa;
+      --text: #eaf0ff;
+      --muted: rgba(234, 240, 255, .7);
+      --glass: rgba(255, 255, 255, .10);
+      --glass2: rgba(255, 255, 255, .14);
+      --border: rgba(255, 255, 255, .18);
+      --shadow: 0 18px 60px rgba(0, 0, 0, .45);
+      --shadow2: 0 10px 26px rgba(0, 0, 0, .35);
+      --r: 18px;
+      --r2: 14px;
+      --pad: 18px;
+      --safeT: env(safe-area-inset-top);
+      --safeB: env(safe-area-inset-bottom);
+      --safeL: env(safe-area-inset-left);
+      --safeR: env(safe-area-inset-right);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+      width: 100%;
+    }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: radial-gradient(1200px 800px at 20% 10%, #14204a 0%, #090c18 45%, #05060c 100%);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    }
+
+    a {
+      color: inherit
+    }
+
+    /* ---------- shared ---------- */
+    .hidden {
+      display: none !important;
+    }
+
+    .fade-in {
+      animation: fadeIn .22s ease-out both;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .glass {
+      background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .08));
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow2);
+      border-radius: var(--r);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      backdrop-filter: blur(18px) saturate(140%);
+    }
+
+    .glass-strong {
+      background: linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .10));
+      border: 1px solid rgba(255, 255, 255, .22);
+      box-shadow: var(--shadow);
+      border-radius: calc(var(--r) + 2px);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      backdrop-filter: blur(22px) saturate(160%);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, .18);
+      background: rgba(255, 255, 255, .10);
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+      transition: transform .12s ease, background .12s ease, border-color .12s ease, opacity .12s ease;
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      backdrop-filter: blur(14px) saturate(140%);
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, .14);
+      border-color: rgba(255, 255, 255, .26);
+    }
+
+    .btn:active {
+      transform: translateY(1px) scale(.99);
+    }
+
+    .btn.primary {
+      background: linear-gradient(135deg, rgba(103, 232, 249, .22), rgba(167, 139, 250, .18));
+      border-color: rgba(103, 232, 249, .35);
+    }
+
+    .btn.ghost {
+      background: rgba(255, 255, 255, .06);
+    }
+
+    .btn[disabled] {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    .icon {
+      width: 18px;
+      height: 18px;
+      display: inline-block;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .25));
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      background: rgba(255, 255, 255, .08);
+      color: rgba(234, 240, 255, .86);
+      font-size: 12px;
+    }
+
+    .tooltip {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, .55);
+      border: 1px solid rgba(255, 255, 255, .18);
+      color: rgba(255, 255, 255, .92);
+      font-size: 12px;
+      max-width: 240px;
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
+      backdrop-filter: blur(12px) saturate(140%);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity .12s ease, transform .12s ease;
+    }
+
+    .tooltip.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ---------- Start Screen ---------- */
+    #startScreen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(20px + var(--safeT)) calc(20px + var(--safeR)) calc(20px + var(--safeB)) calc(20px + var(--safeL));
+    }
+
+    #bgCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      filter: saturate(120%) contrast(110%);
+    }
+
+    .bgVignette {
+      position: absolute;
+      inset: -1px;
+      background:
+        radial-gradient(900px 600px at 20% 10%, rgba(103, 232, 249, .18) 0%, rgba(103, 232, 249, 0) 55%),
+        radial-gradient(900px 600px at 80% 20%, rgba(167, 139, 250, .14) 0%, rgba(167, 139, 250, 0) 55%),
+        radial-gradient(900px 600px at 40% 90%, rgba(34, 211, 238, .10) 0%, rgba(34, 211, 238, 0) 55%),
+        linear-gradient(180deg, rgba(0, 0, 0, .12), rgba(0, 0, 0, .48));
+      pointer-events: none;
+    }
+
+    .gridOverlay {
+      position: absolute;
+      inset: 0;
+      opacity: .28;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, .06) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: radial-gradient(closest-side at 50% 50%, rgba(0, 0, 0, .9), rgba(0, 0, 0, 0));
+      pointer-events: none;
+      transform: perspective(1000px) rotateX(55deg);
+      transform-origin: 50% 65%;
+    }
+
+    .startCard {
+      width: min(920px, 100%);
+      display: grid;
+      grid-template-columns: 1.2fr .8fr;
+      gap: 18px;
+      padding: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .startCard:before {
+      content: "";
+      position: absolute;
+      inset: -2px;
+      background:
+        radial-gradient(600px 280px at 10% 10%, rgba(103, 232, 249, .22), transparent 60%),
+        radial-gradient(600px 280px at 90% 20%, rgba(167, 139, 250, .20), transparent 60%),
+        linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0));
+      opacity: .9;
+      pointer-events: none;
+    }
+
+    .startLeft,
+    .startRight {
+      position: relative;
+      z-index: 1;
+    }
+
+    .title {
+      font-size: clamp(22px, 3vw, 34px);
+      line-height: 1.12;
+      letter-spacing: .3px;
+      margin: 0 0 8px 0;
+    }
+
+    .sub {
+      margin: 0 0 14px 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .featureRow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 10px 0 0 0;
+    }
+
+    .dropZone {
+      border-radius: 16px;
+      border: 1px dashed rgba(255, 255, 255, .22);
+      background: rgba(255, 255, 255, .06);
+      padding: 16px;
+      min-height: 168px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      transition: background .12s ease, border-color .12s ease, transform .12s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .dropZone.dragover {
+      background: rgba(103, 232, 249, .10);
+      border-color: rgba(103, 232, 249, .45);
+      transform: scale(1.01);
+    }
+
+    .dropZone .dzInner {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+      padding: 8px 6px;
+    }
+
+    .dzHint {
+      font-size: 13px;
+      color: rgba(234, 240, 255, .76);
+    }
+
+    .dzSmall {
+      font-size: 12px;
+      color: rgba(234, 240, 255, .55);
+    }
+
+    .startActions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+      align-items: center;
+    }
+
+    .miniNote {
+      font-size: 12px;
+      color: rgba(234, 240, 255, .62);
+    }
+
+    /* mobile start layout */
+    @media (max-width: 820px) {
+      .startCard {
+        grid-template-columns: 1fr;
+        padding: 18px;
+      }
+
+      .dropZone {
+        min-height: 160px;
+      }
+    }
+
+    /* ---------- Viewer ---------- */
+    #viewerScreen {
+      position: fixed;
+      inset: 0;
+      background: #05060c;
+    }
+
+    #panoCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      background: radial-gradient(800px 500px at 50% 50%, rgba(255, 255, 255, .06), rgba(0, 0, 0, 0));
+    }
+
+    /* UI overlay */
+    #uiLayer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      padding: calc(14px + var(--safeT)) calc(14px + var(--safeR)) calc(14px + var(--safeB)) calc(14px + var(--safeL));
+    }
+
+    .uiTopLeft {
+      position: absolute;
+      top: calc(12px + var(--safeT));
+      left: calc(12px + var(--safeL));
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .roundBtn {
+      width: 44px;
+      height: 44px;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .labelBtn {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 16px;
+      gap: 10px;
+    }
+
+    .uiTopRight {
+      position: absolute;
+      top: calc(12px + var(--safeT));
+      right: calc(12px + var(--safeR));
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      pointer-events: auto;
+    }
+
+    .uiBottomBar {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(10px + var(--safeB));
+      display: none;
+      gap: 10px;
+      align-items: center;
+      pointer-events: auto;
+    }
+
+    @media (max-width: 820px) {
+      .uiTopRight {
+        display: none;
+      }
+
+      .uiBottomBar {
+        display: flex;
+      }
+    }
+
+    /* toolbox panel - 优化手机端居中布局 */
+    #toolboxPanel {
+      position: absolute;
+      pointer-events: auto;
+      width: 320px;
+      padding: 14px;
+      border-radius: 18px;
+      transform-origin: center center;
+    }
+
+    /* 手机端工具箱居中显示 */
+    body #toolboxPanel.mobile {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) !important;
+      width: min(92vw, 420px);
+      border-radius: 22px;
+      max-height: 80vh;
+      overflow-y: auto;
+      z-index: 999;
+    }
+
+    /* 桌面端工具箱样式 */
+    #toolboxPanel.desktop {
+      top: calc(64px + var(--safeT));
+      left: calc(12px + var(--safeL));
+      transform: none;
+      max-height: none;
+      overflow-y: visible;
+    }
+
+    .panelHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .panelTitle {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 650;
+      letter-spacing: .2px;
+    }
+
+    .panelTitle small {
+      color: rgba(234, 240, 255, .62);
+      font-weight: 500;
+    }
+
+    .panelSection {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, .12);
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 10px 0;
+    }
+
+    .row .left {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .row .name {
+      font-size: 13px;
+      color: rgba(234, 240, 255, .9);
+    }
+
+    .row .desc {
+      font-size: 12px;
+      color: rgba(234, 240, 255, .55);
+    }
+
+    .seg {
+      display: flex;
+      background: rgba(255, 255, 255, .06);
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .seg button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: rgba(234, 240, 255, .78);
+      padding: 8px 10px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background .12s ease, color .12s ease;
+    }
+
+    .seg button.active {
+      background: linear-gradient(135deg, rgba(103, 232, 249, .18), rgba(167, 139, 250, .14));
+      color: rgba(255, 255, 255, .95);
+    }
+
+    .slider {
+      width: 160px;
+      accent-color: #7dd3fc;
+    }
+
+    /* switches */
+    .switch {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, .16);
+      background: rgba(255, 255, 255, .06);
+      cursor: pointer;
+      transition: background .12s ease, border-color .12s ease, opacity .12s ease;
+      flex: 0 0 auto;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .85);
+      box-shadow: 0 10px 18px rgba(0, 0, 0, .28);
+      transition: transform .14s ease, background .14s ease;
+    }
+
+    .switch.on {
+      background: rgba(103, 232, 249, .16);
+      border-color: rgba(103, 232, 249, .35);
+    }
+
+    .switch.on::after {
+      transform: translateX(20px);
+      background: rgba(255, 255, 255, .96);
+    }
+
+    .switch.disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    .switch.disabled::after {
+      background: rgba(255, 255, 255, .70);
+    }
+
+    /* modal */
+    #modalOverlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(20px + var(--safeT)) calc(20px + var(--safeR)) calc(20px + var(--safeB)) calc(20px + var(--safeL));
+      background: rgba(0, 0, 0, .35);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      pointer-events: auto;
+    }
+
+    #modalCard {
+      width: min(560px, 100%);
+      padding: 16px;
+      border-radius: 20px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .modalTop {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .modalTitle {
+      font-weight: 650;
+    }
+
+    .modalClose {
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+    }
+
+    #modalDrop {
+      min-height: 220px;
+    }
+
+    @media (max-width: 820px) {
+      #modalDrop {
+        min-height: 190px;
+      }
+    }
+
+    /* loading & toast */
+    #loadingBadge {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      padding: 10px 12px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: rgba(234, 240, 255, .92);
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      border: 2px solid rgba(255, 255, 255, .22);
+      border-top-color: rgba(103, 232, 249, .75);
+      animation: spin .9s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    #toast {
+      position: absolute;
+      left: 50%;
+      bottom: calc(16px + var(--safeB));
+      transform: translateX(-50%);
+      pointer-events: none;
+      padding: 10px 12px;
+      border-radius: 16px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, .92);
+      background: rgba(0, 0, 0, .58);
+      border: 1px solid rgba(255, 255, 255, .18);
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
+      backdrop-filter: blur(12px) saturate(140%);
+      opacity: 0;
+      transition: opacity .22s ease, transform .22s ease;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #toast.fade {
+      opacity: 0;
+      transform: translateX(-50%) translateY(6px);
+    }
+
+    /* immersive: hide UI */
+    body.immersive #uiLayer {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .16s ease;
+    }
+
+    body:not(.immersive) #uiLayer {
+      opacity: 1;
+      transition: opacity .16s ease;
+    }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      .spinner {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- tooltip -->
+  <div id="tooltip" class="tooltip"></div>
+
+  <!-- Start Screen -->
+  <section id="startScreen">
+    <canvas id="bgCanvas"></canvas>
+    <div class="bgVignette"></div>
+    <div class="gridOverlay"></div>
+
+    <div class="startCard glass-strong fade-in">
+      <div class="startLeft">
+        <h1 class="title">全景图查看器</h1>
+        <p class="sub">
+          上传一张 equirectangular（2:1）全景图即可即时预览。支持鼠标拖动 / 触控滑动查看，未操作时自动旋转；支持普通 / 鱼眼 / 小行星模式，
+          以及沉浸模式（电脑全屏、手机横屏）。<br />
+          <span class="miniNote">提示：浏览器与设备硬件对超大图片存在内存/纹理上限，本页面会尽量自适配以避免加载失败。</span>
+        </p>
+
+        <div class="featureRow">
+          <span class="pill">拖拽上传</span>
+          <span class="pill">点击上传</span>
+          <span class="pill">自动旋转</span>
+          <span class="pill">沉浸模式</span>
+        </div>
+
+        <div class="startActions">
+          <button id="startPickBtn" class="btn primary">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            选择全景图
+          </button>
+          <span class="miniNote">或将图片直接拖入右侧区域</span>
+        </div>
+
+        <input id="startFileInput" type="file" accept="image/*" class="hidden" />
+      </div>
+
+      <div class="startRight">
+        <div id="startDrop" class="dropZone glass">
+          <div class="dzInner">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;">
+              <path d="M12 16V7" />
+              <path d="M8.5 10.5 12 7l3.5 3.5" />
+              <path d="M20 16.5a4.5 4.5 0 0 0-3.7-4.4A6 6 0 0 0 6 13.5a3.5 3.5 0 0 0 .5 7H18a2 2 0 0 0 2-2z" />
+            </svg>
+            <div class="dzHint">拖动文件到此处上传</div>
+            <div class="dzSmall">支持 JPG / PNG / WebP 等常见图片格式</div>
+            <button id="startDropBtn" class="btn ghost">点击上传</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Viewer Screen -->
+  <section id="viewerScreen" class="hidden">
+    <canvas id="panoCanvas"></canvas>
+
+    <div id="uiLayer">
+      <div class="uiTopLeft">
+        <button id="toolBtn" class="btn roundBtn" title="工具箱">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v3" />
+            <path d="M18.4 6.6l-2.1 2.1" />
+            <path d="M21 12h-3" />
+            <path d="M18.4 17.4l-2.1-2.1" />
+            <path d="M12 21v-3" />
+            <path d="M5.6 17.4l2.1-2.1" />
+            <path d="M3 12h3" />
+            <path d="M5.6 6.6l2.1 2.1" />
+          </svg>
+        </button>
+
+        <button id="reuploadBtn" class="btn labelBtn" title="重新上传（不关闭当前预览，上传后自动替换）">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <path d="M7 10l5-5 5 5" />
+            <path d="M12 5v14" />
+          </svg>
+          重新上传
+        </button>
+      </div>
+
+      <div class="uiTopRight">
+        <span id="modeBadge" class="pill">普通模式</span>
+        <span id="autoBadge" class="pill">自动旋转：开</span>
+      </div>
+
+      <!-- mobile different layout: bottom helper -->
+      <div class="uiBottomBar">
+        <span class="pill">单指拖动查看 · 双指缩放</span>
+      </div>
+
+      <!-- Toolbox Panel -->
+      <div id="toolboxPanel" class="glass-strong hidden">
+        <div class="panelHeader">
+          <div class="panelTitle">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.7 6.3 17.7 3.3a2.1 2.1 0 1 1 3 3l-3 3" />
+              <path d="M2 22l6-2 10-10-4-4L4 16l-2 6z" />
+              <path d="M13 7l4 4" />
+            </svg>
+            工具箱 <small>（半透明毛玻璃）</small>
+          </div>
+          <button id="toolCloseBtn" class="btn roundBtn" title="关闭" style="width:40px;height:40px;border-radius:14px;">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="panelSection">
+          <div class="row">
+            <div class="left">
+              <div class="name">视角模式</div>
+              <div class="desc">普通 / 鱼眼 / 小行星</div>
+            </div>
+            <div class="seg" role="tablist" aria-label="mode">
+              <button id="modeNormal" class="active" type="button">普通</button>
+              <button id="modeFish" type="button">鱼眼</button>
+              <button id="modePlanet" type="button">小行星</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="left">
+              <div class="name">视角大小（FOV）</div>
+              <div class="desc">更小更“近”，更大更“广”</div>
+            </div>
+            <input id="fovSlider" class="slider" type="range" min="35" max="110" value="75" />
+          </div>
+
+          <div class="row">
+            <div class="left">
+              <div class="name">自动旋转</div>
+              <div class="desc">未拖动时自动旋转；拖动后自动关闭</div>
+            </div>
+            <div id="autoSwitch" class="switch on" role="switch" aria-checked="true" tabindex="0"></div>
+          </div>
+
+          <div class="row">
+            <div class="left">
+              <div class="name">重置视角</div>
+              <div class="desc">回到默认方向与缩放</div>
+            </div>
+            <button id="resetBtn" class="btn">重置</button>
+          </div>
+        </div>
+
+        <div class="panelSection">
+          <div class="row">
+            <div class="left">
+              <div class="name">沉浸模式</div>
+              <div class="desc">隐藏 UI；电脑全屏；手机横屏 + 退出提示</div>
+            </div>
+            <button id="enterImmersiveBtn" class="btn primary">进入</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Loading badge -->
+      <div id="loadingBadge" class="glass hidden">
+        <div class="spinner"></div>
+        <div id="loadingText">正在加载全景图…</div>
+      </div>
+
+      <!-- Toast -->
+      <div id="toast"></div>
+
+      <!-- Reupload Modal -->
+      <div id="modalOverlay" class="hidden">
+        <div id="modalCard" class="glass-strong fade-in">
+          <div class="modalTop">
+            <div>
+              <div class="modalTitle">重新上传全景图</div>
+              <div class="miniNote">不会立即关闭当前全景；选择新图片后自动替换。</div>
+            </div>
+            <button id="modalCloseBtn" class="btn modalClose" title="关闭">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="modalDrop" class="dropZone glass">
+            <div class="dzInner">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;">
+                <path d="M12 16V7" />
+                <path d="M8.5 10.5 12 7l3.5 3.5" />
+                <path d="M20 16.5a4.5 4.5 0 0 0-3.7-4.4A6 6 0 0 0 6 13.5a3.5 3.5 0 0 0 .5 7H18a2 2 0 0 0 2-2z" />
+              </svg>
+              <div class="dzHint">拖动文件到此处上传</div>
+              <div class="dzSmall">或点击下方按钮选择图片</div>
+              <button id="modalPickBtn" class="btn primary">选择全景图</button>
+            </div>
+          </div>
+
+          <input id="modalFileInput" type="file" accept="image/*" class="hidden" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      // ---------- utilities ----------
+      const $ = (sel, el = document) => el.querySelector(sel);
+      const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
+      const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+      const isMobile = () => matchMedia("(max-width: 820px)").matches || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const isTouch = () => navigator.maxTouchPoints > 0;
+      const isLikelyDesktop = () => !isMobile();
+      const isIOS = () => /iP(hone|ad|od)/i.test(navigator.userAgent);
+
+      // Toast
+      let toastTimer = null;
+      function showToast(msg, ms = 2000) {
+        const t = $("#toast");
+        t.textContent = msg;
+        t.classList.add("show");
+        t.classList.remove("fade");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          t.classList.add("fade");
+          setTimeout(() => t.classList.remove("show", "fade"), 240);
+        }, ms);
+      }
+
+      // Tooltip (desktop hover)
+      const tooltip = $("#tooltip");
+      function showTooltip(text, x, y) {
+        tooltip.textContent = text;
+        tooltip.style.left = (x + 10) + "px";
+        tooltip.style.top = (y + 12) + "px";
+        tooltip.classList.add("show");
+      }
+      function hideTooltip() { tooltip.classList.remove("show"); }
+
+      // ---------- animated tech background (start screen) ----------
+      const bg = $("#bgCanvas");
+      const bgCtx = bg.getContext("2d", { alpha: false });
+      let bgW = 0, bgH = 0, nodes = [], bgRAF = 0, lastT = 0;
+
+      function resizeBg() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        bgW = bg.width = Math.floor(innerWidth * dpr);
+        bgH = bg.height = Math.floor(innerHeight * dpr);
+        bg.style.width = innerWidth + "px";
+        bg.style.height = innerHeight + "px";
+        if (!nodes.length) initNodes();
+      }
+      function initNodes() {
+        const count = Math.round(clamp((innerWidth * innerHeight) / 35000, 28, 80));
+        nodes = Array.from({ length: count }, () => ({
+          x: Math.random() * bgW,
+          y: Math.random() * bgH,
+          vx: (Math.random() - .5) * 0.35 * (bgW / 900),
+          vy: (Math.random() - .5) * 0.35 * (bgH / 900),
+          r: (Math.random() * 1.6 + 1.1) * (bgW / 1200),
+        }));
+      }
+      function drawBg(t) {
+        bgRAF = requestAnimationFrame(drawBg);
+        const dt = Math.min(0.033, (t - lastT) / 1000 || 0.016);
+        lastT = t;
+
+        const g = bgCtx.createLinearGradient(0, 0, bgW, bgH);
+        g.addColorStop(0, "#060814");
+        g.addColorStop(.45, "#070a16");
+        g.addColorStop(1, "#05060c");
+        bgCtx.fillStyle = g;
+        bgCtx.fillRect(0, 0, bgW, bgH);
+
+        const cx = bgW * 0.25 + Math.cos(t / 2200) * bgW * 0.06;
+        const cy = bgH * 0.28 + Math.sin(t / 2600) * bgH * 0.06;
+        const rg = bgCtx.createRadialGradient(cx, cy, 0, cx, cy, bgW * 0.55);
+        rg.addColorStop(0, "rgba(103,232,249,0.16)");
+        rg.addColorStop(0.6, "rgba(167,139,250,0.08)");
+        rg.addColorStop(1, "rgba(0,0,0,0)");
+        bgCtx.fillStyle = rg;
+        bgCtx.fillRect(0, 0, bgW, bgH);
+
+        for (const n of nodes) {
+          n.x += n.vx * (dt * 60);
+          n.y += n.vy * (dt * 60);
+          if (n.x < 0 || n.x > bgW) n.vx *= -1;
+          if (n.y < 0 || n.y > bgH) n.vy *= -1;
+        }
+
+        bgCtx.lineWidth = Math.max(1, bgW / 1400);
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const a = nodes[i], b = nodes[j];
+            const dx = a.x - b.x, dy = a.y - b.y;
+            const d2 = dx * dx + dy * dy;
+            const maxD = (bgW / 6.2);
+            if (d2 < maxD * maxD) {
+              const d = Math.sqrt(d2);
+              const alpha = (1 - d / maxD) * 0.26;
+              bgCtx.strokeStyle = `rgba(103,232,249,${alpha})`;
+              bgCtx.beginPath();
+              bgCtx.moveTo(a.x, a.y);
+              bgCtx.lineTo(b.x, b.y);
+              bgCtx.stroke();
+            }
+          }
+        }
+
+        for (const n of nodes) {
+          bgCtx.fillStyle = "rgba(234,240,255,.65)";
+          bgCtx.beginPath();
+          bgCtx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+
+        const y = (t / 18) % bgH;
+        bgCtx.fillStyle = "rgba(255,255,255,.04)";
+        bgCtx.fillRect(0, y, bgW, Math.max(2, bgW / 1200));
+      }
+
+      // ---------- WebGL panorama renderer ----------
+      const canvas = $("#panoCanvas");
+      let gl = null;
+      let program = null;
+      let tex = null;
+
+      let uRes, uFov, uQuat, uMode, uTex;
+
+      // view state
+      let yaw = 0;               // radians
+      let pitch = 0;             // radians (注意：本实现中 pitch 正值 = 向下看)
+      let fov = 75;              // degrees
+      let mode = 0;              // 0 normal, 1 fisheye, 2 planet
+      let autoRotate = true;
+      let userInteracted = false;
+
+      // input state
+      const pointers = new Map();
+      let lastDrag = null;
+      let pinchStart = null;
+
+      // immersive
+      let immersive = false;
+      let twoFingerTimer = null;
+      let twoFingerStart = null;
+
+      function setLoading(on, text = "正在加载全景图…") {
+        const badge = $("#loadingBadge");
+        $("#loadingText").textContent = text;
+        badge.classList.toggle("hidden", !on);
+      }
+
+      function initGL() {
+        gl = canvas.getContext("webgl", { antialias: true, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
+        if (!gl) {
+          alert("当前浏览器不支持 WebGL，无法渲染全景图。请尝试更新浏览器或使用 Chrome/Safari/Edge。");
+          return false;
+        }
+
+        const vs = `
+          attribute vec2 aPos;
+          varying vec2 vUv;
+          void main(){
+            vUv = (aPos + 1.0) * 0.5;
+            gl_Position = vec4(aPos, 0.0, 1.0);
+          }
+        `;
+        const fs = `
+          precision mediump float;
+          varying vec2 vUv;
+          uniform sampler2D uTex;
+          uniform vec2 uRes;
+          uniform float uFov;   // degrees
+          uniform vec4 uQuat;   // x y z w
+          uniform int uMode;    // 0 normal, 1 fisheye, 2 planet
+
+          const float PI = 3.14159265358979323846264;
+
+          vec3 qRotate(vec4 q, vec3 v){
+            vec3 t = 2.0 * cross(q.xyz, v);
+            return v + q.w * t + cross(q.xyz, t);
+          }
+
+          vec2 dirToEquirect(vec3 d){
+            d = normalize(d);
+            float u = atan(d.x, d.z) / (2.0*PI) + 0.5;
+            float v = 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI;
+            return vec2(u, v);
+          }
+
+          void main(){
+            vec2 p = vUv * 2.0 - 1.0;
+            float aspect = uRes.x / uRes.y;
+
+            vec3 ray;
+
+            if (uMode == 0){
+              float tanHalf = tan(radians(uFov) * 0.5);
+              vec2 pp = vec2(p.x * aspect, p.y);
+              ray = normalize(vec3(pp * tanHalf, 1.0));
+            } else if (uMode == 1){
+              vec2 pp = vec2(p.x * aspect, p.y);
+              float r = length(pp);
+              if (r > 1.0){
+                gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                return;
+              }
+              float phi = atan(pp.y, pp.x);
+              float theta = r * radians(clamp(uFov, 1.0, 179.0)) * 0.5;
+              ray = vec3(
+                sin(theta) * cos(phi),
+                sin(theta) * sin(phi),
+                cos(theta)
+              );
+            } else {
+              float s = mix(1.35, 0.75, (uFov - 35.0) / (110.0 - 35.0));
+              vec2 pp = vec2(p.x * aspect, p.y) / s;
+              float d = dot(pp, pp);
+              float denom = 1.0 + d;
+              ray = normalize(vec3(
+                2.0 * pp.x / denom,
+                2.0 * pp.y / denom,
+                (d - 1.0) / denom
+              ));
+              ray.z *= -1.0;
+            }
+
+            ray = qRotate(uQuat, ray);
+
+            vec2 uv = dirToEquirect(ray);
+            vec3 col = texture2D(uTex, uv).rgb;
+
+            float vig = smoothstep(1.15, 0.2, length(p));
+            col *= mix(0.92, 1.0, vig);
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `;
+
+        function compile(type, src) {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+            const info = gl.getShaderInfoLog(s);
+            console.error(info);
+            throw new Error(info);
+          }
+          return s;
+        }
+
+        program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, vs));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fs));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          const info = gl.getProgramInfoLog(program);
+          console.error(info);
+          throw new Error(info);
+        }
+        gl.useProgram(program);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+          -1, -1, 1, -1, -1, 1,
+          -1, 1, 1, -1, 1, 1
+        ]), gl.STATIC_DRAW);
+        const aPos = gl.getAttribLocation(program, "aPos");
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+        uRes = gl.getUniformLocation(program, "uRes");
+        uFov = gl.getUniformLocation(program, "uFov");
+        uQuat = gl.getUniformLocation(program, "uQuat");
+        uMode = gl.getUniformLocation(program, "uMode");
+        uTex = gl.getUniformLocation(program, "uTex");
+
+        gl.uniform1i(uTex, 0);
+
+        tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0]));
+        return true;
+      }
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.floor(innerWidth * dpr);
+        const h = Math.floor(innerHeight * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w; canvas.height = h;
+          canvas.style.width = innerWidth + "px";
+          canvas.style.height = innerHeight + "px";
+          if (gl) gl.viewport(0, 0, w, h);
+        }
+      }
+
+      // ---------- Quaternion helpers ----------
+      function quatNormalize(q) {
+        const [x, y, z, w] = q;
+        const l = Math.hypot(x, y, z, w) || 1;
+        return [x / l, y / l, z / l, w / l];
+      }
+      function quatMul(a, b) {
+        const ax = a[0], ay = a[1], az = a[2], aw = a[3];
+        const bx = b[0], by = b[1], bz = b[2], bw = b[3];
+        return [
+          aw * bx + ax * bw + ay * bz - az * by,
+          aw * by - ax * bz + ay * bw + az * bx,
+          aw * bz + ax * by - ay * bx + az * bw,
+          aw * bw - ax * bx - ay * by - az * bz
+        ];
+      }
+      function quatRotateVec(q, v) {
+        // v' = v + 2*q.xyz x (q.xyz x v + q.w*v)
+        const x = q[0], y = q[1], z = q[2], w = q[3];
+        const vx = v[0], vy = v[1], vz = v[2];
+        const tx = 2 * (y * vz - z * vy);
+        const ty = 2 * (z * vx - x * vz);
+        const tz = 2 * (x * vy - y * vx);
+        return [
+          vx + w * tx + (y * tz - z * ty),
+          vy + w * ty + (z * tx - x * tz),
+          vz + w * tz + (x * ty - y * tx)
+        ];
+      }
+
+      function wrapPi(x) {
+        x = (x + Math.PI) % (2 * Math.PI);
+        if (x < 0) x += 2 * Math.PI;
+        return x - Math.PI;
+      }
+      function lerpAngle(a, b, t) {
+        const d = wrapPi(b - a);
+        return a + d * t;
+      }
+
+      function quatFromYawPitch(yaw, pitch) {
+        // yaw around Y, pitch around X (pitch>0 向下看)
+        const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
+        const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
+        return quatNormalize([cy * sx, sy * cx, -sy * sx, cy * cx]);
+      }
+
+      // Rendering loop
+      let lastFrame = 0;
+      function render(t) {
+        requestAnimationFrame(render);
+        if (!gl) return;
+
+        const dt = Math.min(0.033, (t - lastFrame) / 1000 || 0.016);
+        lastFrame = t;
+
+        if (autoRotate && !userInteracted) {
+          yaw += dt * 0.22;
+        }
+
+        const qManual = quatFromYawPitch(yaw, pitch);
+        const qTotal = qManual;
+
+        gl.useProgram(program);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+
+        gl.uniform2f(uRes, canvas.width, canvas.height);
+        gl.uniform1f(uFov, fov);
+        gl.uniform4f(uQuat, qTotal[0], qTotal[1], qTotal[2], qTotal[3]);
+        gl.uniform1i(uMode, mode);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      // Load image to texture
+      async function loadPanoramaFromFile(file) {
+        if (!file) return;
+
+        setLoading(true, "正在解析并加载全景图…");
+
+        const url = URL.createObjectURL(file);
+        try {
+          const imgBitmap = await (async () => {
+            if ("createImageBitmap" in window) {
+              return await createImageBitmap(file, { premultiplyAlpha: "none" });
+            }
+            return await new Promise((res, rej) => {
+              const img = new Image();
+              img.onload = () => res(img);
+              img.onerror = rej;
+              img.src = url;
+            });
+          })();
+
+          const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+          let source = imgBitmap;
+          let w = imgBitmap.width, h = imgBitmap.height;
+
+          if (Math.max(w, h) > maxSize) {
+            const scale = maxSize / Math.max(w, h);
+            const rw = Math.max(1, Math.floor(w * scale));
+            const rh = Math.max(1, Math.floor(h * scale));
+            const cvs = document.createElement("canvas");
+            cvs.width = rw; cvs.height = rh;
+            const c2d = cvs.getContext("2d");
+            c2d.drawImage(imgBitmap, 0, 0, rw, rh);
+            if ("createImageBitmap" in window) {
+              source = await createImageBitmap(cvs);
+            } else {
+              source = cvs;
+            }
+            w = rw; h = rh;
+          }
+
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, source);
+
+          yaw = 0;
+          pitch = 0;
+          fov = 75;
+          mode = 0;
+          autoRotate = true;
+          userInteracted = false;
+
+          $("#fovSlider").value = String(fov);
+          setModeUI(0);
+          setAutoUI(true);
+          setLoading(false);
+
+          $("#startScreen").classList.add("hidden");
+          $("#viewerScreen").classList.remove("hidden");
+          updateToolboxLayout();
+
+          showToast("加载完成：拖动查看 · 双指缩放 · 未操作将自动旋转", 1800);
+        } catch (e) {
+          console.error(e);
+          setLoading(false);
+          alert("加载失败：请尝试换一张图片或使用常见格式（JPG/PNG/WebP）。");
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+
+      // ---------- UI bindings ----------
+      function updateToolboxLayout() {
+        const panel = $("#toolboxPanel");
+        panel.classList.remove("desktop", "mobile");
+        panel.classList.add(isMobile() ? "mobile" : "desktop");
+      }
+
+      function setModeUI(m) {
+        mode = m;
+        $("#modeNormal").classList.toggle("active", m === 0);
+        $("#modeFish").classList.toggle("active", m === 1);
+        $("#modePlanet").classList.toggle("active", m === 2);
+        $("#modeBadge").textContent = (m === 0) ? "普通模式" : (m === 1) ? "鱼眼模式" : "小行星模式";
+      }
+
+      function setAutoUI(on) {
+        autoRotate = on;
+        const sw = $("#autoSwitch");
+        sw.classList.toggle("on", !!on);
+        sw.setAttribute("aria-checked", on ? "true" : "false");
+        $("#autoBadge").textContent = "自动旋转：" + (on ? "开" : "关");
+      }
+
+      function setSwitch(el, on) {
+        el.classList.toggle("on", !!on);
+        el.setAttribute("aria-checked", on ? "true" : "false");
+      }
+
+      function openToolbox(open) {
+        const panel = $("#toolboxPanel");
+        if (open) {
+          updateToolboxLayout();
+          panel.classList.remove("hidden");
+          panel.classList.remove("fade-in");
+          void panel.offsetWidth;
+          panel.classList.add("fade-in");
+        } else {
+          panel.classList.add("hidden");
+        }
+      }
+
+      function openModal(open) {
+        $("#modalOverlay").classList.toggle("hidden", !open);
+      }
+
+      function bindSwitch(el, get, set, { disabledWhen = () => false, disabledTip = "" } = {}) {
+        function update() {
+          const dis = disabledWhen();
+          el.classList.toggle("disabled", dis);
+          el.tabIndex = dis ? -1 : 0;
+          setSwitch(el, get());
+          if (dis && disabledTip) {
+            el.dataset.tip = disabledTip;
+          } else {
+            delete el.dataset.tip;
+          }
+        }
+        update();
+
+        el.addEventListener("click", async () => {
+          if (el.classList.contains("disabled")) {
+            if (el.dataset.tip) showToast(el.dataset.tip, 1600);
+            return;
+          }
+          const next = !get();
+          await set(next);
+          update();
+        });
+
+        el.addEventListener("keydown", async (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            el.click();
+          }
+        });
+
+        el.addEventListener("mousemove", (e) => {
+          if (el.classList.contains("disabled") && el.dataset.tip && isLikelyDesktop()) {
+            showTooltip(el.dataset.tip, e.clientX, e.clientY);
+          }
+        });
+        el.addEventListener("mouseleave", hideTooltip);
+
+        return { update };
+      }
+
+      // ---------- Immersive mode ----------
+      async function enterImmersive() {
+        immersive = true;
+        document.body.classList.add("immersive");
+
+        try {
+          if (document.fullscreenElement == null) {
+            await canvas.requestFullscreen?.({ navigationUI: "hide" });
+          }
+        } catch (_) { }
+
+        if (isMobile()) {
+          try {
+            if (screen.orientation && screen.orientation.lock) {
+              await screen.orientation.lock("landscape");
+            }
+          } catch (_) { }
+          showToast("沉浸模式：双指长按 0.7s 退出", 2000);
+        } else {
+          showToast("沉浸模式：按 Esc 退出", 2000);
+        }
+      }
+
+      async function exitImmersive() {
+        immersive = false;
+        document.body.classList.remove("immersive");
+
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen?.();
+          }
+        } catch (_) { }
+
+        if (isMobile()) {
+          try {
+            if (screen.orientation && screen.orientation.unlock) {
+              screen.orientation.unlock();
+            }
+          } catch (_) { }
+        }
+
+        showToast("已退出沉浸模式：UI 已恢复", 1400);
+      }
+
+      document.addEventListener("fullscreenchange", () => {
+        if (immersive && !document.fullscreenElement) {
+          immersive = false;
+          document.body.classList.remove("immersive");
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && immersive) exitImmersive();
+      });
+
+      // two-finger long press to exit immersive on mobile
+      function updateTwoFingerLongPress() {
+        if (!immersive || !isMobile()) return;
+
+        const active = Array.from(pointers.values());
+        if (active.length === 2) {
+          const [a, b] = active;
+          if (!twoFingerTimer) {
+            twoFingerStart = {
+              ax: a.x, ay: a.y, bx: b.x, by: b.y,
+              t: performance.now()
+            };
+            twoFingerTimer = setTimeout(() => {
+              if (pointers.size === 2 && twoFingerStart) {
+                const cur = Array.from(pointers.values());
+                const da = Math.hypot(cur[0].x - twoFingerStart.ax, cur[0].y - twoFingerStart.ay);
+                const db = Math.hypot(cur[1].x - twoFingerStart.bx, cur[1].y - twoFingerStart.by);
+                if (da < 14 && db < 14) {
+                  exitImmersive();
+                }
+              }
+              twoFingerTimer = null;
+              twoFingerStart = null;
+            }, 700);
+          }
+        } else {
+          clearTimeout(twoFingerTimer);
+          twoFingerTimer = null;
+          twoFingerStart = null;
+        }
+      }
+
+      // ---------- Pointer controls (drag + pinch zoom) ----------
+      function onPointerDown(e) {
+        canvas.setPointerCapture?.(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, id: e.pointerId });
+        if (pointers.size === 1) {
+          lastDrag = { x: e.clientX, y: e.clientY, yaw, pitch };
+        }
+        if (pointers.size === 2) {
+          const ps = Array.from(pointers.values());
+          pinchStart = {
+            d: Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y),
+            fov
+          };
+        }
+        updateTwoFingerLongPress();
+      }
+
+      function onPointerMove(e) {
+        if (!pointers.has(e.pointerId)) return;
+        const p = pointers.get(e.pointerId);
+        p.x = e.clientX; p.y = e.clientY;
+
+        if (pointers.size === 1 && lastDrag) {
+          const dx = e.clientX - lastDrag.x;
+          const dy = e.clientY - lastDrag.y;
+
+          const speed = isMobile() ? 0.0068 : 0.0052;
+          yaw = lastDrag.yaw - dx * speed;
+          pitch = clamp(lastDrag.pitch - dy * speed, -1.52, 1.52);
+
+          if (!userInteracted) {
+            userInteracted = true;
+            setAutoUI(false);
+          }
+        }
+
+        if (pointers.size === 2 && pinchStart) {
+          const ps = Array.from(pointers.values());
+          const d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+          const ratio = pinchStart.d / Math.max(1, d);
+          fov = clamp(pinchStart.fov * ratio, 35, 110);
+          $("#fovSlider").value = String(fov);
+
+          if (!userInteracted) {
+            userInteracted = true;
+            setAutoUI(false);
+          }
+        }
+                updateTwoFingerLongPress();
+      }
+
+      function onPointerUp(e) {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) pinchStart = null;
+        if (pointers.size === 0) lastDrag = null;
+        updateTwoFingerLongPress();
+      }
+
+      function onWheel(e) {
+        e.preventDefault();
+        const delta = Math.sign(e.deltaY);
+        fov = clamp(fov + delta * 3.0, 35, 110);
+        $("#fovSlider").value = String(fov);
+
+        if (!userInteracted) {
+          userInteracted = true;
+          setAutoUI(false);
+        }
+      }
+
+      // ---------- Drag&Drop helpers ----------
+      function bindDropZone(zoneEl, onFile) {
+        const prevent = (e) => { e.preventDefault(); e.stopPropagation(); };
+        ["dragenter", "dragover", "dragleave", "drop"].forEach(evt => {
+          zoneEl.addEventListener(evt, prevent);
+        });
+        zoneEl.addEventListener("dragenter", () => zoneEl.classList.add("dragover"));
+        zoneEl.addEventListener("dragover", () => zoneEl.classList.add("dragover"));
+        zoneEl.addEventListener("dragleave", () => zoneEl.classList.remove("dragover"));
+        zoneEl.addEventListener("drop", (e) => {
+          zoneEl.classList.remove("dragover");
+          const f = e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) onFile(f);
+        });
+      }
+
+      // ---------- Start screen actions ----------
+      $("#startPickBtn").addEventListener("click", () => $("#startFileInput").click());
+      $("#startDropBtn").addEventListener("click", () => $("#startFileInput").click());
+      $("#startFileInput").addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) loadPanoramaFromFile(f);
+        e.target.value = "";
+      });
+      bindDropZone($("#startDrop"), (file) => loadPanoramaFromFile(file));
+
+      // ---------- Viewer UI actions ----------
+      $("#toolBtn").addEventListener("click", () => openToolbox($("#toolboxPanel").classList.contains("hidden")));
+      $("#toolCloseBtn").addEventListener("click", () => openToolbox(false));
+
+      $("#modeNormal").addEventListener("click", () => setModeUI(0));
+      $("#modeFish").addEventListener("click", () => setModeUI(1));
+      $("#modePlanet").addEventListener("click", () => setModeUI(2));
+
+      $("#fovSlider").addEventListener("input", (e) => {
+        fov = Number(e.target.value);
+      });
+
+      bindSwitch($("#autoSwitch"),
+        () => autoRotate,
+        async (next) => {
+          autoRotate = next;
+          if (next) {
+            userInteracted = false;
+            showToast("已重新开启自动旋转", 1200);
+          } else {
+            showToast("已关闭自动旋转", 1200);
+          }
+          $("#autoBadge").textContent = "自动旋转：" + (autoRotate ? "开" : "关");
+        }
+      );
+
+      $("#resetBtn").addEventListener("click", () => {
+        yaw = 0; pitch = 0; fov = 75;
+        $("#fovSlider").value = String(fov);
+        showToast("视角已重置", 1200);
+      });
+
+      $("#enterImmersiveBtn").addEventListener("click", () => {
+        openToolbox(false);
+        enterImmersive();
+      });
+
+      $("#reuploadBtn").addEventListener("click", () => openModal(true));
+      $("#modalCloseBtn").addEventListener("click", () => openModal(false));
+      $("#modalOverlay").addEventListener("click", (e) => {
+        if (e.target === $("#modalOverlay")) openModal(false);
+      });
+      $("#modalPickBtn").addEventListener("click", () => $("#modalFileInput").click());
+      $("#modalFileInput").addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) {
+          openModal(false);
+          loadPanoramaFromFile(f);
+        }
+        e.target.value = "";
+      });
+      bindDropZone($("#modalDrop"), (file) => {
+        openModal(false);
+        loadPanoramaFromFile(file);
+      });
+
+      document.addEventListener("pointerdown", (e) => {
+        const panel = $("#toolboxPanel");
+        if (panel.classList.contains("hidden")) return;
+        const within = panel.contains(e.target) || $("#toolBtn").contains(e.target);
+        if (!within && isLikelyDesktop()) openToolbox(false);
+      });
+
+      canvas.addEventListener("pointerdown", onPointerDown);
+      canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointerup", onPointerUp);
+      canvas.addEventListener("pointercancel", onPointerUp);
+      canvas.addEventListener("wheel", onWheel, { passive: false });
+
+      window.addEventListener("resize", () => {
+        resizeBg();
+        resizeCanvas();
+        updateToolboxLayout();
+      });
+
+      // ---------- boot ----------
+      resizeBg();
+      bgRAF = requestAnimationFrame(drawBg);
+
+      if (!initGL()) return;
+      resizeCanvas();
+      requestAnimationFrame(render);
+
+      const observer = new MutationObserver(() => {
+        const viewerVisible = !$("#viewerScreen").classList.contains("hidden");
+        if (viewerVisible) {
+          cancelAnimationFrame(bgRAF);
+          bgCtx.clearRect(0, 0, bgW, bgH);
+          observer.disconnect();
+        }
+      });
+      observer.observe($("#viewerScreen"), { attributes: true, attributeFilter: ["class"] });
+    })();
+  </script>
+</body>
+
+</html>
